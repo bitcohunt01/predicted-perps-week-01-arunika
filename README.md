@@ -11,7 +11,7 @@ clock (26 Dec 2026 23:48 UTC to 2 Jan 2027 23:48 UTC), scored by
 MPPM(gamma=10) over eight UTC calendar-day splits.
 
 Strategy: hourly momentum rotation across liquid USD perpetuals
-(BTC, ETH, SOL, HYPE, XRP, DOGE on Hyperliquid), one position at a
+(BTC, ETH, SOL, LINK, XRP, DOGE on Hyperliquid), one position at a
 time, long or short, sized 12–20% of equity by signal strength and
 capped at 24% (the venue rejects orders above 25%). A -0.30% daily
 stop, a +0.25% daily profit lock, no new positions in the final

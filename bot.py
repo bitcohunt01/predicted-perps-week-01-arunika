@@ -12,8 +12,8 @@ below the venue's 25% per-order limit.
 
 Strategy: hourly momentum rotation across liquid USD perpetuals.
 Each hour the bot scores every symbol on a blend of 1h/4h/8h drift
-from Hyperliquid public candles (with a persisted allMids sampling
-fallback when candles are unreachable), holds the strongest name
+from Coinbase public 15m candles (Hyperliquid candles and a
+persisted allMids sampling history are fallbacks), holds the strongest name
 long or short when the signal clears a threshold, and stays flat
 otherwise. Every race order is tagged mf1.<commit8>.<n> with the
 counter persisted before the order is sent, so restarts never reuse
@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 
 API = "https://api.predicted.gg"
 HL_API = "https://api.hyperliquid.xyz/info"
-UNIVERSE = ["BTC", "ETH", "SOL", "HYPE", "XRP", "DOGE"]
+UNIVERSE = ["BTC", "ETH", "SOL", "LINK", "XRP", "DOGE"]
 SIZE_CAP = 0.24          # of live equity; venue hard cap is 25%
 STRONG_SIZE = 0.20
 MODERATE_SIZE = 0.12
@@ -134,7 +134,26 @@ def hl_post(payload, timeout=15):
 
 
 def fetch_candles(coin):
-    """15m closes for the last ~9h from Hyperliquid; [] on failure."""
+    """15m closes for the last ~9h; Coinbase first, Hyperliquid fallback.
+
+    Coinbase rows are [time, low, high, open, close, volume], newest
+    first. Hyperliquid was unreachable from the entrant's VM at race
+    start (read timeouts), so it is only a fallback here.
+    """
+    url = ("https://api.exchange.coinbase.com/products/%s-USD/candles"
+           "?granularity=900" % coin)
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/json",
+                      "User-Agent": "Mozilla/5.0 arunika-perps-bot/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            rows = json.load(resp)
+        closes = [float(r[4]) for r in rows[:37] if float(r[4]) > 0]
+        closes.reverse()
+        if len(closes) >= 17:
+            return closes
+    except Exception as exc:
+        log("coinbase candles %s failed: %s" % (coin, exc))
     now_ms = int(time.time() * 1000)
     try:
         rows = hl_post({"type": "candleSnapshot", "req": {
@@ -301,13 +320,14 @@ class Bot:
     def ensure_fills(self):
         """Top up tagged fills with minimum-size BTC round trips if short.
 
-        Gate is >=10 window fills; target 14 across the week so one
-        rejected order cannot sink the entry.
+        Gate is >=10 window fills; target 16 across the week so one
+        rejected order (or an early commit revision) cannot sink the
+        entry's tagged-order ratio.
         """
         total, tagged = self.tagged_fills()
         log("fills perp=%d tagged=%d equity=%.2f"
             % (total, tagged, self.equity()))
-        if tagged >= 14 or self.venue.positions():
+        if tagged >= 16 or self.venue.positions():
             return
         self.place("buy", symbol_of("BTC"), notional=MIN_NOTIONAL)
         self.flatten("fill insurance round trip")
