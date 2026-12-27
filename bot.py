@@ -30,7 +30,10 @@ from datetime import datetime, timezone
 
 API = "https://api.predicted.gg"
 HL_API = "https://api.hyperliquid.xyz/info"
-UNIVERSE = ["BTC", "ETH", "SOL", "LINK", "XRP", "DOGE"]
+# Venue-listed USD perpetuals only (verified via /v1/instruments at
+# race start: BTC, ETH, HYPE, NEAR, SOL, XRP, ZEC; HYPE has no
+# Coinbase candle feed, so the traded universe is the other six).
+UNIVERSE = ["BTC", "ETH", "SOL", "XRP", "NEAR", "ZEC"]
 SIZE_CAP = 0.24          # of live equity; venue hard cap is 25%
 STRONG_SIZE = 0.20
 MODERATE_SIZE = 0.12
@@ -368,7 +371,14 @@ class Bot:
             self.flatten("rotate to " + want_symbol)
         frac = (STRONG_SIZE if abs(best_score) > SIGNAL_STRONG
                 else MODERATE_SIZE)
-        self.place(want_side, want_symbol, notional=frac * self.equity())
+        try:
+            self.place(want_side, want_symbol,
+                       notional=frac * self.equity())
+        except RuntimeError as exc:
+            # A refused order (unknown symbol, size cap) must not burn
+            # the whole block: stay flat, top up fills, retry next hour.
+            log("open refused for %s: %s" % (want_symbol, exc))
+            self.ensure_fills()
 
     def run(self):
         race_end = datetime.fromisoformat(RACE_END)
